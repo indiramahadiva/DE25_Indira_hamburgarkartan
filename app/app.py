@@ -31,6 +31,37 @@ CHAIN_COLORS = {
     "sibylla": "#1F77B4",
 }
 
+# Counties (län), listed from north to south. The first two digits of a municipality code = county.
+COUNTIES = {
+    "25": "Norrbotten",
+    "24": "Västerbotten",
+    "23": "Jämtland",
+    "22": "Västernorrland",
+    "21": "Gävleborg",
+    "20": "Dalarna",
+    "17": "Värmland",
+    "19": "Västmanland",
+    "18": "Örebro",
+    "03": "Uppsala",
+    "01": "Stockholm",
+    "04": "Södermanland",
+    "05": "Östergötland",
+    "09": "Gotland",
+    "14": "Västra Götaland",
+    "08": "Kalmar",
+    "06": "Jönköping",
+    "13": "Halland",
+    "07": "Kronoberg",
+    "10": "Blekinge",
+    "12": "Skåne",
+}
+# Sweden's three regions (landsdelar), each a group of whole counties
+REGIONS = {
+    "Norrland": ["25", "24", "23", "22", "21"],
+    "Svealand": ["20", "17", "19", "18", "03", "01", "04"],
+    "Götaland": ["05", "09", "14", "08", "06", "13", "07", "10", "12"],
+}
+
 # Fixed bands for the share of people living more than FAR_KM away,
 # so the colours mean the same thing for every chain
 BANDS = ["0%", "Under 10%", "10–25%", "25–50%", "Over 50%"]
@@ -81,7 +112,12 @@ def load_data():
     geojson = {
         "type": "FeatureCollection",
         "features": [
-            {"type": "Feature", "id": row.kommun_code, "properties": {}, "geometry": json.loads(row.geojson)}
+            {
+                "type": "Feature",
+                "id": row.kommun_code,
+                "properties": {},
+                "geometry": json.loads(row.geojson),
+            }
             for row in shapes.itertuples()
         ],
     }
@@ -89,11 +125,20 @@ def load_data():
     # Restaurants as lat/lon points for the dots on the map
     restaurants = con.sql("""
         select
-            chain,
-            coalesce(name, chain) as name,
-            ST_Y(ST_Transform(geom, 'EPSG:3006', 'EPSG:4326', always_xy := true)) as lat,
-            ST_X(ST_Transform(geom, 'EPSG:3006', 'EPSG:4326', always_xy := true)) as lon
-        from marts.dim_restaurant
+            r.chain,
+            r.name,
+            k.kommun_name,
+            ST_Y(ST_Transform(r.geom, 'EPSG:3006', 'EPSG:4326', always_xy := true)) as lat,
+            ST_X(ST_Transform(r.geom, 'EPSG:3006', 'EPSG:4326', always_xy := true)) as lon
+        from marts.dim_restaurant r
+        left join marts.dim_kommun k using (kommun_code)
+    """).df()
+
+    # People per county and nearest chain (first two digits of the municipality code = county)
+    cells = con.sql("""
+        select left(kommun_code, 2) as county, nearest_chain as chain, sum(population) as population
+        from marts.fct_grid_accessibility
+        group by 1, 2
     """).df()
 
     # Which chain is nearest, for how many people (whole Sweden)
@@ -116,7 +161,7 @@ def load_data():
     """).df()
 
     con.close()
-    return kommun, geojson, restaurants, nearest, dominant, counts
+    return kommun, geojson, restaurants, nearest, dominant, counts, cells
 
 
 def band(share: float) -> str:
@@ -142,7 +187,11 @@ def map_layout(fig, legend_title: str):
     fig.update_layout(
         margin={"l": 0, "r": 0, "t": 0, "b": 0},
         legend={
-            "x": 0.01, "y": 0.99, "bgcolor": "rgba(255,255,255,0.9)", "font": {"color": "#222"},
+            "x": 0.01,
+            "y": 0.99,
+            "bgcolor": "rgba(255,255,255,0.9)",
+            "font": {"color": "#222"},
+            "itemsizing": "constant",
             "title": {"text": legend_title, "font": {"color": "#222"}},
         },
     )
@@ -157,7 +206,7 @@ st.write(
     f"Someone who lives **more than {FAR_KM} km** from the nearest one lives in a **burger desert**."
 )
 
-kommun, geojson, restaurants, nearest, dominant, counts = load_data()
+kommun, geojson, restaurants, nearest, dominant, counts, cells = load_data()
 
 label = st.radio("Show distance to", list(CHAINS), horizontal=True)
 chain = CHAINS[label]
@@ -173,8 +222,10 @@ people_far = data["people_far"].sum()
 
 c1, c2 = st.columns(2)
 c1.metric(f"Average distance to the nearest {place}", f"{avg_km:.1f} km")
-c2.metric(f"People in a burger desert (> {FAR_KM} km)",
-          f"{fmt(people_far)}  ({people_far / total_pop:.0%})")
+c2.metric(
+    f"People in a burger desert (> {FAR_KM} km)",
+    f"{fmt(people_far)}  ({people_far / total_pop:.0%})",
+)
 
 # ---------------------------------------------------------------- 2. where
 st.subheader("Where are the burger deserts?")
@@ -190,8 +241,12 @@ with left:
         category_orders={"Share in burger desert": BANDS},
         color_discrete_map=BAND_COLORS,
         hover_name="kommun_name",
-        hover_data={"kommun_code": False, "Share in burger desert": False,
-                    "people_far": ":,.0f", "share_far": ":.0f"},
+        hover_data={
+            "kommun_code": False,
+            "Share in burger desert": False,
+            "people_far": ":,.0f",
+            "share_far": ":.0f",
+        },
         labels={"people_far": f"People > {FAR_KM} km", "share_far": "Share (%)"},
         map_style="carto-positron",
         center={"lat": 62.5, "lon": 16.5},
@@ -200,16 +255,37 @@ with left:
         height=650,
     )
     if st.checkbox("Show restaurants as dots", value=True):
-        dots = restaurants if chain == "any" else restaurants[restaurants["chain"] == chain]
+        dots = (
+            restaurants
+            if chain == "any"
+            else restaurants[restaurants["chain"] == chain]
+        )
         for ch, pts in dots.groupby("chain"):
-            fig.add_trace(go.Scattermap(
-                lat=pts["lat"], lon=pts["lon"], mode="markers",
-                marker={"size": 7, "color": CHAIN_COLORS[ch]},
-                name=CHAIN_NAMES[ch],
-                text=pts["name"],
-                hovertemplate="<b>%{text}</b><br>" + CHAIN_NAMES[ch] + "<extra></extra>",
-            ))
-    st.plotly_chart(map_layout(fig, "Share of residents<br>in a burger desert"), width="stretch")
+            # Hover: "Sibylla · Strömsund", plus the restaurant's own name if it says more
+            labels = [
+                f"<b>{CHAIN_NAMES[ch]}</b> · {kn or ''}"
+                + (
+                    f"<br>{nm}"
+                    if isinstance(nm, str)
+                    and nm.strip().lower() != CHAIN_NAMES[ch].lower()
+                    else ""
+                )
+                for nm, kn in zip(pts["name"], pts["kommun_name"])
+            ]
+            fig.add_trace(
+                go.Scattermap(
+                    lat=pts["lat"],
+                    lon=pts["lon"],
+                    mode="markers",
+                    marker={"size": 7, "color": CHAIN_COLORS[ch]},
+                    name=CHAIN_NAMES[ch],
+                    text=labels,
+                    hovertemplate="%{text}<extra></extra>",
+                )
+            )
+    st.plotly_chart(
+        map_layout(fig, "Share of residents<br>in a burger desert"), width="stretch"
+    )
 
 with right:
     st.write("**Most people in a burger desert**")
@@ -217,52 +293,83 @@ with right:
         data[data["people_far"] > 0]
         .sort_values("people_far", ascending=False)
         .head(10)[["kommun_name", "people_far", "share_far"]]
-        .rename(columns={"kommun_name": "Municipality", "people_far": "People",
-                         "share_far": "Share of residents"})
+        .rename(
+            columns={
+                "kommun_name": "Municipality",
+                "people_far": "People",
+                "share_far": "Share of residents",
+            }
+        )
     )
     st.dataframe(
-        top, hide_index=True, width="stretch",
+        top,
+        hide_index=True,
+        width="stretch",
         column_config={
             "People": st.column_config.NumberColumn(format="%d"),
-            "Share of residents": st.column_config.ProgressColumn(format="%.0f %%", min_value=0, max_value=100),
+            "Share of residents": st.column_config.ProgressColumn(
+                format="%.0f %%", min_value=0, max_value=100
+            ),
         },
     )
-    st.caption("Red on the map = more than half of the residents live in a burger desert.")
+    st.caption(
+        "Red on the map = more than half of the residents live in a burger desert."
+    )
 
-# ---------------------------------------------------------------- 3. which chain (all chains only)
+# ---------------------------------------------------------------- 3. which chain is closest (all chains only)
 if chain == "any":
     st.subheader("Which chain is closest?")
-    nearest["share"] = nearest["people"] / nearest["people"].sum() * 100
-    top_chain = nearest.iloc[0]
-    st.write(
-        f"For most Swedes the nearest burger is **{CHAIN_NAMES[top_chain['chain']]}** "
-        f"({top_chain['share']:.0f}%). "
-        + ", ".join(f"{CHAIN_NAMES[r.chain]} {r.share:.0f}%" for r in nearest.iloc[1:].itertuples())
-        + ". The map shows which chain is closest for most residents in each municipality."
+
+    # Two filters: first a region, then (optional) one county inside it
+    f1, f2 = st.columns(2)
+    region = f1.selectbox("Region", ["Sweden"] + list(REGIONS))
+    region_codes = list(COUNTIES) if region == "Sweden" else REGIONS[region]
+    all_label = "All of Sweden" if region == "Sweden" else f"All of {region}"
+    county = f2.selectbox("County", [all_label] + [COUNTIES[c] for c in region_codes])
+
+    if county == all_label:
+        area, codes = (region, None) if region == "Sweden" else (region, region_codes)
+    else:
+        area = f"{county} county"
+        codes = [c for c in region_codes if COUNTIES[c] == county]
+
+    part = cells if codes is None else cells[cells["county"].isin(codes)]
+    people = part.groupby("chain")["population"].sum()
+    share = people / people.sum() * 100
+    rest = (
+        counts if codes is None else counts[counts["kommun_code"].str[:2].isin(codes)]
     )
-    dom = dominant.merge(data[["kommun_code", "kommun_name"]], on="kommun_code")
-    dom["Nearest chain"] = dom["dominant_chain"].map(CHAIN_NAMES)
-    dom_map = px.choropleth_map(
-        dom,
-        geojson=geojson,
-        locations="kommun_code",
-        color="Nearest chain",
-        category_orders={"Nearest chain": [CHAIN_NAMES[c] for c in CHAIN_COLORS]},
-        color_discrete_map={CHAIN_NAMES[c]: col for c, col in CHAIN_COLORS.items()},
-        hover_name="kommun_name",
-        hover_data={"kommun_code": False},
-        map_style="carto-positron",
-        center={"lat": 62.5, "lon": 16.5},
-        zoom=3.7,
-        opacity=0.8,
-        height=650,
+    n_rest = rest.groupby("chain")["n"].sum()
+    top_chain = share.idxmax()
+
+    with st.container(border=True):
+        st.caption(area)
+        st.markdown(
+            f"<span style='font-size:2.2rem;font-weight:700;color:{CHAIN_COLORS[top_chain]}'>"
+            f"{CHAIN_NAMES[top_chain]}</span> &nbsp;is the closest burger for "
+            f"<b>{share[top_chain]:.0f}%</b> of the people.",
+            unsafe_allow_html=True,
+        )
+        for col, c in zip(
+            st.columns(4), sorted(CHAIN_COLORS, key=lambda c: -share.get(c, 0))
+        ):
+            col.markdown(
+                f"<span style='color:{CHAIN_COLORS[c]};font-size:1.2rem'>■</span> <b>{CHAIN_NAMES[c]}</b><br>"
+                f"closest for <b>{share.get(c, 0):.0f}%</b><br>"
+                f"{int(n_rest.get(c, 0))} restaurants",
+                unsafe_allow_html=True,
+            )
+    st.caption(
+        "Choose a region, then a county if you want. The share is the part of the people living there "
+        "for whom each chain is the closest burger."
     )
-    st.plotly_chart(map_layout(dom_map, "Closest chain"), width="stretch")
 
 # ---------------------------------------------------------------- 4. my municipality
 st.subheader("Check a municipality")
 names = sorted(data["kommun_name"])
-picked = st.selectbox("Municipality", names, index=names.index("Stockholm") if "Stockholm" in names else 0)
+picked = st.selectbox(
+    "Municipality", names, index=names.index("Stockholm") if "Stockholm" in names else 0
+)
 
 row = data[data["kommun_name"] == picked].iloc[0]
 code = row["kommun_code"]
