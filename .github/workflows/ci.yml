@@ -1,0 +1,39 @@
+# Runs on every push to main and every pull request.
+# Checks that the code is clean and that the dbt project and Python modules still load.
+# (dbt build is not run here: it needs the raw data, which is too big for GitHub.)
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Install the project (exactly as in uv.lock)
+        run: uv sync --locked
+
+      - name: Lint with Ruff
+        run: uv run ruff check .
+
+      - name: Check formatting with Ruff
+        run: uv run ruff format --check .
+
+      - name: Python modules can be imported
+        run: |
+          uv run python -c "import hamburgarkartan.geofabrik, hamburgarkartan.scb_grid, hamburgarkartan.scb_pxweb, hamburgarkartan.boundaries"
+          uv run python -m py_compile app/app.py
+
+      - name: dbt project is valid (parse)
+        working-directory: dbt
+        run: uv run dbt parse --profiles-dir .
