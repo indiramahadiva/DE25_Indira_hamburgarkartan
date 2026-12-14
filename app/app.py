@@ -1,19 +1,19 @@
 """Hamburgarkartan – how far do people in Sweden live from the nearest burger?
 
-Reads the dbt marts from the DuckDB warehouse once, then closes the connection.
+Reads small files from app/data/ that the pipeline exports from the dbt marts
+(asset "dashboard_data"), so it can run without the DuckDB warehouse, e.g. in Docker.
 Run from the repo root:  uv run streamlit run app/app.py
 """
 
 import json
 from pathlib import Path
 
-import duckdb
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-DB_PATH = Path(__file__).resolve().parents[1] / "warehouse" / "hamburgarkartan.duckdb"
+DATA_DIR = Path(__file__).resolve().parent / "data"  # written by the pipeline
 FAR_KM = 20  # a "burger desert": more than 20 km to the nearest restaurant
 
 CHAINS = {
@@ -76,92 +76,29 @@ BAND_COLORS = {
 
 @st.cache_data
 def load_data():
-    """Read everything the app needs in one go, then close the database."""
-    con = duckdb.connect(str(DB_PATH), read_only=True)
-    con.load_extension("spatial")
+    """Read the small files that the pipeline exports to app/data/ (asset "dashboard_data")."""
+    if not (DATA_DIR / "kommun.parquet").exists():
+        st.error(
+            "No dashboard data found in app/data/. Run the pipeline in Dagster, "
+            "or: uv run python -m hamburgarkartan.dashboard_data"
+        )
+        st.stop()
 
-    # Per municipality and chain: population-weighted mean distance and people beyond FAR_KM
-    kommun_rows = []
-    for chain in CHAINS.values():
-        col = "dist_any_m" if chain == "any" else f"dist_{chain}_m"
-        df = con.sql(f"""
-            select
-                k.kommun_code,
-                k.kommun_name,
-                sum(g.population)                                          as population,
-                sum(g.population * g.{col}) / sum(g.population) / 1000.0   as avg_km,
-                coalesce(sum(g.population) filter (where g.{col} > {FAR_KM * 1000}), 0) as people_far
-            from marts.fct_grid_accessibility g
-            join marts.dim_kommun k using (kommun_code)
-            group by k.kommun_code, k.kommun_name
-        """).df()
-        df["chain"] = chain
-        kommun_rows.append(df)
-    kommun = pd.concat(kommun_rows, ignore_index=True)
+    def read(name):
+        return pd.read_parquet(DATA_DIR / f"{name}.parquet")
 
-    # Municipality borders as GeoJSON (simplified to 500 m so the map loads fast)
-    shapes = con.sql("""
-        select
-            kommun_code,
-            ST_AsGeoJSON(
-                ST_Transform(ST_SimplifyPreserveTopology(geom, 500),
-                             'EPSG:3006', 'EPSG:4326', always_xy := true)
-            ) as geojson
-        from marts.dim_kommun
-    """).df()
-    geojson = {
-        "type": "FeatureCollection",
-        "features": [
-            {
-                "type": "Feature",
-                "id": row.kommun_code,
-                "properties": {},
-                "geometry": json.loads(row.geojson),
-            }
-            for row in shapes.itertuples()
-        ],
-    }
-
-    # Restaurants as lat/lon points for the dots on the map
-    restaurants = con.sql("""
-        select
-            r.chain,
-            r.name,
-            k.kommun_name,
-            ST_Y(ST_Transform(r.geom, 'EPSG:3006', 'EPSG:4326', always_xy := true)) as lat,
-            ST_X(ST_Transform(r.geom, 'EPSG:3006', 'EPSG:4326', always_xy := true)) as lon
-        from marts.dim_restaurant r
-        left join marts.dim_kommun k using (kommun_code)
-    """).df()
-
-    # People per county and nearest chain (first two digits of the municipality code = county)
-    cells = con.sql("""
-        select left(kommun_code, 2) as county, nearest_chain as chain, sum(population) as population
-        from marts.fct_grid_accessibility
-        group by 1, 2
-    """).df()
-
-    # Which chain is nearest, for how many people (whole Sweden)
-    nearest = con.sql("""
-        select nearest_chain as chain, sum(population) as people
-        from marts.fct_grid_accessibility
-        group by nearest_chain
-        order by people desc
-    """).df()
-
-    # Per municipality: the chain that is nearest for most residents, and restaurant counts
-    dominant = con.sql("""
-        select kommun_code, dominant_chain
-        from marts.fct_kommun_accessibility
-    """).df()
-    counts = con.sql("""
-        select kommun_code, chain, count(*) as n
-        from marts.dim_restaurant
-        group by kommun_code, chain
-    """).df()
-
-    con.close()
-    return kommun, geojson, restaurants, nearest, dominant, counts, cells
+    geojson = json.loads(
+        (DATA_DIR / "kommun_shapes.geojson").read_text(encoding="utf-8")
+    )
+    return (
+        read("kommun"),
+        geojson,
+        read("restaurants"),
+        read("nearest"),
+        read("dominant"),
+        read("counts"),
+        read("cells"),
+    )
 
 
 def band(share: float) -> str:
