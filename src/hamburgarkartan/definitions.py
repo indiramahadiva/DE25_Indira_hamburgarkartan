@@ -7,7 +7,7 @@ from pathlib import Path
 import dagster as dg
 from dagster_dbt import DagsterDbtTranslator, DbtCliResource, DbtProject, dbt_assets
 
-from hamburgarkartan import boundaries, geofabrik, scb_grid, scb_pxweb
+from hamburgarkartan import boundaries, dashboard_data, geofabrik, scb_grid, scb_pxweb
 
 DBT_DIR = Path(__file__).resolve().parents[2] / "dbt"  # repo root / dbt
 
@@ -67,7 +67,28 @@ def hamburgarkartan_dbt(context: dg.AssetExecutionContext, dbt: DbtCliResource):
     yield from dbt.cli(["build"], context=context).stream()  # = dbt build
 
 
-# 3. Job, schedule, settings
+# 3. Dashboard files (small export of the marts to app/data/, read by the dashboard)
+MARTS = [
+    "dim_chain",
+    "dim_kommun",
+    "dim_restaurant",
+    "fct_grid_accessibility",
+    "fct_kommun_accessibility",
+]
+
+
+@dg.asset(
+    name="dashboard_data",
+    group_name="dashboard",
+    compute_kind="python",
+    deps=[dg.AssetKey(["marts", m]) for m in MARTS],  # waits for dbt's marts
+)
+def dashboard_files() -> dg.MaterializeResult:
+    rows = dashboard_data.export()
+    return dg.MaterializeResult(metadata={f"rows_{k}": v for k, v in rows.items()})
+
+
+# 4. Job, schedule, settings
 
 everything = dg.define_asset_job("full_pipeline", selection=dg.AssetSelection.all())
 
@@ -83,6 +104,7 @@ defs = dg.Definitions(
         scb_kommun_stats,
         scb_deso,
         hamburgarkartan_dbt,
+        dashboard_files,
     ],
     jobs=[everything],
     schedules=[monthly],
