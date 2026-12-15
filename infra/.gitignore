@@ -1,0 +1,5 @@
+# Terraform's own files, keep them off GitHub
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
