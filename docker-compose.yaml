@@ -1,0 +1,9 @@
+services:
+  dashboard:
+    build:
+      context: . # the repo root (.dockerignore decides which files go in)
+      dockerfile: app/Dockerfile # ← this line tells Docker where the Dockerfile is
+    image: hamburgarkartan-dashboard
+    ports:
+      - "8501:8501"
+    restart: unless-stopped
