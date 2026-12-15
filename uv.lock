@@ -735,6 +735,12 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+dashboard = [
+    { name = "pandas" },
+    { name = "plotly" },
+    { name = "pyarrow" },
+    { name = "streamlit" },
+]
 dev = [
     { name = "dagster-webserver" },
     { name = "ipykernel" },
@@ -755,6 +761,12 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+dashboard = [
+    { name = "pandas", specifier = ">=3.0.6" },
+    { name = "plotly", specifier = ">=7.1.0" },
+    { name = "pyarrow", specifier = ">=26.0.1" },
+    { name = "streamlit", specifier = ">=1.67.0" },
+]
 dev = [
     { name = "dagster-webserver", specifier = ">=1.13.33" },
     { name = "ipykernel", specifier = ">=7.4.0" },

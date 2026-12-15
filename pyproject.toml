@@ -29,6 +29,12 @@ build-backend = "uv_build"
 module-name = "hamburgarkartan"
 
 [dependency-groups]
+dashboard = [
+    "pandas>=3.0.6",
+    "plotly>=7.1.0",
+    "pyarrow>=26.0.1",
+    "streamlit>=1.67.0",
+]
 dev = [
     "dagster-webserver>=1.13.33",
     "ipykernel>=7.4.0",
