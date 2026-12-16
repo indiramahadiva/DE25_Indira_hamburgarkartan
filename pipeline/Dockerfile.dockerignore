@@ -1,0 +1,12 @@
+# Ignore file for pipeline/Dockerfile only (the dashboard keeps using .dockerignore).
+# Data and database stay out, they come in as volumes instead.
+.git
+.venv
+data/raw/*
+warehouse/*
+app/data/*
+notebooks
+infra
+dbt/target
+dbt/logs
+.tmp_dagster_home_*
