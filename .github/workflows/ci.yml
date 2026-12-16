@@ -1,5 +1,5 @@
 # Runs on every push to main and every pull request.
-# Checks that the code is clean and that the dbt project and Python modules still load.
+# Checks that the code is clean, the dbt project and Dagster pipeline load, and the dashboard image builds.
 # (dbt build is not run here: it needs the raw data, which is too big for GitHub.)
 name: CI
 
@@ -31,9 +31,15 @@ jobs:
 
       - name: Python modules can be imported
         run: |
-          uv run python -c "import hamburgarkartan.geofabrik, hamburgarkartan.scb_grid, hamburgarkartan.scb_pxweb, hamburgarkartan.boundaries"
+          uv run python -c "import hamburgarkartan.geofabrik, hamburgarkartan.scb_grid, hamburgarkartan.scb_pxweb, hamburgarkartan.boundaries, hamburgarkartan.dashboard_data"
           uv run python -m py_compile app/app.py
 
       - name: dbt project is valid (parse)
         working-directory: dbt
         run: uv run dbt parse --profiles-dir .
+
+      - name: Dagster pipeline loads (needs the dbt manifest from the step above)
+        run: uv run dagster definitions validate
+
+      - name: Dashboard Docker image builds
+        run: docker compose build

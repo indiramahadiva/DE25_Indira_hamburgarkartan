@@ -2,24 +2,28 @@
 
 What I did, what broke, and how I fixed it.
 
-**Entry format:** **Done** · **Problem → Fix** · **Decision** · **Commits**
+**Entry format:** **Done** · **Problem → Fix** · **Decision**
 
-Last updated: 2026-11-03 (week 45)
+Last updated: 2026-12-15 (week 51)
 
 ---
 
 ## Timeline
 
-| Week  | Date      | Phase                                     | Status         |
-| ----- | --------- | ----------------------------------------- | -------------- |
-| 38–40 | Sep       | Planning: topic, project choice, schedule | ✅             |
-| 40–41 | Oct 2–5   | Setup: repo, Python, DuckDB               | ✅             |
-| 41    | Oct 5     | Supervision 1                             | ✅             |
-| 43–44 | Oct 22–26 | Ingestion: four data sources              | ✅             |
-| 44–45 | Oct 27 –  | Data modeling + dbt                       | 🔄 in progress |
-| 45    |           | Supervision 2                             | 📋             |
-| 45–47 |           | Distance calculation                      | 📋             |
-| 47–50 |           | Dagster + Streamlit dashboard             | 📋             |
+| Week  | Date           | Phase                                     | Status |
+| ----- | -------------- | ----------------------------------------- | ------ |
+| 38–40 | Sep            | Planning: topic, project choice, schedule | ✅     |
+| 40–41 | Oct 2–5        | Setup: repo, Python, DuckDB               | ✅     |
+| 41    | Oct 5          | Supervision 1                             | ✅     |
+| 43–44 | Oct 22–26      | Ingestion: four data sources              | ✅     |
+| 44–45 | Oct 27 – Nov 4 | Data modeling + dbt                       | ✅     |
+| 45    | Nov 6          | Supervision 2                             | ✅     |
+| 46–47 | Nov 17         | Distance calculation + fact tables        | ✅     |
+| 47    | Nov 21–22      | Manual check of every restaurant          | ✅     |
+| 50    | Dec 10–11      | Streamlit dashboard                       | ✅     |
+| 50–51 | Dec 12–14      | CI + Dagster                              | ✅     |
+| 51    | Dec 14–15      | Docker + Terraform → Azure                | ✅     |
+| 51–2  | Dec – Jan      | Report + presentation (Jan 7)             | 🔄     |
 
 ---
 
@@ -34,7 +38,6 @@ Last updated: 2026-11-03 (week 45)
 **Problem → Fix**
 
 - _Scope could get too big._ → Limited to four chains (McDonald's, Max, Burger King, Sibylla), Sweden only, straight-line distance. Income correlation became a stretch goal.
-- _DeSO (~6,000 areas) added a source without adding answers._ → Dropped as an analysis level; the 1 km grid is already finer.
 
 ---
 
@@ -49,16 +52,6 @@ Last updated: 2026-11-03 (week 45)
 **Problem → Fix**
 
 - _Distances between GPS coordinates come out in degrees, not meters._ → Everything gets transformed to **SWEREF 99 TM (EPSG:3006)**, Sweden's meter-based CRS. The smoke test shows the difference.
-- _Lat/lon can get flipped during transform._ → Always use `always_xy := true`.
-
-**Commits**
-[`e4ef9ce`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/e4ef9ce) Initialize Python project with uv ·
-[`3fa7fc0`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/3fa7fc0) Add project structure and DuckDB spatial test
-
-### Oct 5 – Supervision 1
-
-- Went through the project choice, incl. whether the data volume is enough.
-- _TODO: add supervisor feedback._
 
 ---
 
@@ -74,11 +67,6 @@ Last updated: 2026-11-03 (week 45)
 
 - _Overpass API (from the project plan) was flaky when testing._ → Switched to downloading the full Sweden file from **Geofabrik** (943 MB) and reading it with DuckDB. More reliable, and the same file always gives the same result. _Deviation from plan._
 - _Some restaurants are drawn as buildings_ (OSM "ways") with no single coordinate. → The script computes the building's center from its corners.
-- _After renaming the package to `hamburgarkartan`, it wouldn't install on a fresh machine._ → Added `module-name` in `pyproject.toml`.
-
-**Commits**
-[`7699e03`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/7699e03) Add Geofabrik OSM download for ingestion ·
-[`6afa633`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/6afa633) Fix package name in pyproject after rename
 
 ### Oct 26 – OpenStreetMap, faster + explored
 
@@ -91,13 +79,7 @@ Last updated: 2026-11-03 (week 45)
 
 - _First version was so slow I had to kill it._ It kept every point in Sweden in memory to find building corners. → Two light passes: first just the food places, then only the corners needed.
 - _How do you know a place is really a McDonald's?_ Names are spelled all kinds of ways. → Each chain has a fixed **Wikidata ID** (McDonald's Q38076, Max Q1912172, Burger King Q177054, Sibylla Q488643). **95 %** of places have it; the rest are matched by name.
-- _Chains without `amenity=fast_food/restaurant` got dropped._ → Also keep places with a chain's `brand`, whatever the tag. +5 places.
 - _False matches:_ a clothing store called Max, two "Max Falafel", and two Max restaurants not open yet. → Raw data stays untouched. Cleaned in dbt with an exclusion list and an "opens" filter.
-
-**Commits**
-[`a319109`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/a319109) Speed up OSM extraction with two-pass read ·
-[`8072b9e`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/8072b9e) /
-[`f6debee`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/f6debee) OSM exploration notebook with findings
 
 ### Oct 26 – SCB population grid
 
@@ -106,19 +88,11 @@ Last updated: 2026-11-03 (week 45)
 - `scb_grid.py` fetches population per 1 km cell for **2025** from SCB's map service (WFS). **115,118** cells.
 - Notebook `02_explore_scb_grid.ipynb`.
 
-**Problem → Fix**
-
-- _A map service can return an error message instead of data._ → Script checks the file really is a GeoPackage before saving.
-- _Plan said 200,000+ cells, got 115,118._ → SCB only publishes cells where people live. Doesn't affect the analysis, but it's a _deviation from plan_. Distance calc is still ~70 million pairs.
-
 **Decision**
 
+- Got 115,118 cells, not 200,000+ as planned: SCB only publishes cells where people live. _Deviation from plan._
 - Year **2025**: latest available and closest to the OSM file (Oct 2026).
 - Grid already comes in SWEREF 99 TM, so no transform needed.
-
-**Commits**
-[`a050411`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/a050411) Add SCB population grid ingestion ·
-[`38efe57`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/38efe57) Add SCB grid exploration notebook
 
 ### Oct 26 – SCB municipality stats (API)
 
@@ -126,16 +100,6 @@ Last updated: 2026-11-03 (week 45)
 
 - `scb_pxweb.py` against SCB's new **PxWebApi v2**. Gets table **TAB628** (population, land area, density per region, 2025). **936** values = 290 municipalities + counties + national, × 3 measures.
 - Notebook `03_explore_kommun_stats.ipynb`.
-
-**Problem → Fix**
-
-- _SCB has thousands of tables._ → Wrote helpers (`search_tables`, `show_metadata`) to find the right one. One table had everything.
-- _SCB rate-limits (~30 calls / 10 s)._ → Script waits and retries.
-- _Database file was locked:_ an open notebook held the connection (on Windows even a read connection blocks). → Close the notebook connection before running scripts.
-- _Å, ä, ö got mangled:_ Windows saves text as cp1252, not what DuckDB expects. → Always read/write **UTF-8**.
-
-**Commits**
-[`c09e194`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/c09e194) Add SCB PxWeb municipality ingestion
 
 ### Oct 26 – Municipality boundaries
 
@@ -146,9 +110,6 @@ Last updated: 2026-11-03 (week 45)
 **Problem → Fix**
 
 - _SCB's map service has no municipality boundary layer._ → Every DeSO sits in exactly one municipality, and the first four chars of the DeSO code are the municipality code. Merging DeSOs by code gives the boundaries — same source, year and CRS as the grid. DeSO is just a building block; analysis stays at municipality level.
-
-**Commits**
-[`18a8cff`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/18a8cff) Add municipality boundaries ingestion via DeSO
 
 ### Oct 26 – Ingestion done
 
@@ -161,18 +122,15 @@ All four sources loaded and checked. Merged into `main` via PR.
 | SCB TAB628, 2025                     | `raw.scb_kommun_stats` | 936     |
 | SCB DeSO 2025                        | `raw.scb_deso`         | 6,160   |
 
-**Commits**
-[`3a29b8e`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/3a29b8e) Merge pull request #1 (feature/ingestion)
-
 ---
 
-## Phase 4 – Data modeling + dbt (Oct 27 –)
+## Phase 4 – Data modeling + dbt (Oct 27 – Nov 4)
 
 ### Oct 27 – Data model
 
 **Done**
 
-- Designed a **star schema**: three dims (`dim_chain`, `dim_kommun`, `dim_restaurant`) and two facts (`fct_grid_accessibility` per cell, `fct_kommun_accessibility` per municipality). Each table answers one or more of Q1–Q4. See [datamodell.md](datamodell.md).
+- Designed a **star schema**: three dims (`dim_chain`, `dim_kommun`, `dim_restaurant`) and two facts (`fct_grid_accessibility` per cell, `fct_kommun_accessibility` per municipality). Each table answers one or more of the questions. See [datamodell.md](datamodell.md).
 
 **Decision**
 
@@ -187,61 +145,115 @@ All four sources loaded and checked. Merged into `main` via PR.
 - Set up dbt with DuckDB. First model `stg_scb__kommun_stats` turns SCB's long format into one row per municipality.
 - **8 tests green**, e.g. "exactly 290 municipalities" and "population > 0".
 
-**Problem → Fix**
+**Decision**
 
-- _dbt names the schema `main_staging` by default._ → Small macro (`generate_schema_name`) gives clean names: `staging`, `intermediate`, `marts`.
-- _`profiles.yml` normally lives in the home folder._ → Kept it in the repo so supervisor and opponent can run everything right after `git clone`.
+- `profiles.yml` lives in the repo (not the home folder), so supervisor and opponent can run everything right after `git clone`.
 
-**Commits**
-[`0de6177`](https://github.com/indiramahadiva/DE25_Indira_hamburgarkartan/commit/0de6177) Set up dbt project with first staging model and tests
+### Nov 3 – Staging, seeds and dimensions
 
-### In progress (week 45)
+**Done**
 
-- Staging for the grid and DeSO, boundaries as one polygon per municipality, and four new tests (incl. grid population matches SCB's official figure within 1 %).
-- Then restaurants with the matching rule and the two seeds.
+- Staging for the grid and DeSO, one polygon per municipality, and the restaurants with the matching rule.
+- Seeds `chains` and `osm_manual_exclusions`. Dimensions `dim_chain`, `dim_kommun`, `dim_restaurant`.
+- Grid population is 10,578,118 vs SCB's official 10,605,520 (−0.26 %). Test allows 1 %.
+
+**Decision**
+
+- Each restaurant gets the municipality it lies inside (point-in-polygon). If a point falls outside every polygon, e.g. on the coast, it gets the nearest municipality instead. Just a safety net: in the final data, all 598 restaurants were inside.
 
 ---
 
-## Summary: problems + fixes
+## Phase 5 – Distances (Nov 17)
 
-| #   | Problem                                               | Fix                                        |
-| --- | ----------------------------------------------------- | ------------------------------------------ |
-| 1   | Distances in degrees, not meters                      | Everything in SWEREF 99 TM (EPSG:3006)     |
-| 2   | Overpass API flaky                                    | Geofabrik file instead                     |
-| 3   | Restaurants drawn as buildings have no coordinate     | Center of the building's corners           |
-| 4   | Package wouldn't install after rename                 | `module-name` in `pyproject.toml`          |
-| 5   | OSM read too slow                                     | Two light passes – 28 s                    |
-| 6   | Chain names spelled differently                       | Wikidata ID (95 %), name as fallback       |
-| 7   | Chains without the right `amenity` tag dropped        | Also keep chains' `brand`                  |
-| 8   | False matches (clothing store, Max Falafel, not open) | Exclusion list + "opens" filter in dbt     |
-| 9   | Map service can return errors instead of data         | Check file is a GeoPackage                 |
-| 10  | Fewer cells than planned                              | Logged as deviation; no effect on analysis |
-| 11  | Hard to find the right SCB table                      | Own search helpers; one table was enough   |
-| 12  | SCB rate limits                                       | Wait and retry                             |
-| 13  | DB file locked by notebook (Windows)                  | Close connection before running scripts    |
-| 14  | Å, ä, ö broken (Windows)                              | Always UTF-8                               |
-| 15  | No municipality boundaries at SCB                     | Built from DeSO areas                      |
-| 16  | dbt schema names                                      | Custom schema-name macro                   |
+**Done**
+
+- `int_grid_nearest_restaurant`: every populated cell vs every restaurant (~70 million pairs), straight-line distance in meters. Overall and per chain.
+- Facts `fct_grid_accessibility` (per cell) and `fct_kommun_accessibility` (per municipality). Whole `dbt build` takes ~15 s.
+
+**Decision**
+
+- **Burger desert = living more than 20 km from the nearest restaurant.** There is no official limit, so this is my own choice. For comparison, USDA uses 10 and 20 miles (about 16 and 32 km) to supermarkets in rural areas. 10 km would include many people with a short drive, and 50 km only the most remote places.
+
+---
+
+## Phase 6 – Checking every restaurant (Nov 21–22)
+
+**Done**
+
+- Checked **every** restaurant by hand against Google Maps, news and the chains' own lists.
+- **36 exclusions** (closed, wrong brand, duplicates) and **28 additions** (open but missing in OSM, with coordinates + source).
+- Final: Burger King 109 · Max 167 · McDonald's 203 · Sibylla 119 = **598**.
+
+**Problem → Fix**
+
+- _Burger King Kiruna counted twice:_ OSM had it as a point **and** a building. → Same chain, point + building within 100 m = one restaurant. Plus a test so it can't come back.
+- _OSM was missing a lot of Sibyllas_ (Mora, Orsa, Älvsbyn, Lidköping, Jönköping…). → Seed `osm_manual_additions`. Big effect on the north.
+- _Official counts don't match:_ McDonald's says "about 200", Sibylla's list still shows closed places. → My count = places that are open (or temporarily closed) on 21–22 Nov.
+
+**Decision**
+
+- Temporarily closed restaurants stay in.
+
+---
+
+## Phase 7 – Dashboard (Dec 10–11)
+
+**Done**
+
+- Streamlit + Plotly: pick a chain, see average distance and people in a burger desert, a map per municipality, top 10 list, which chain is closest (filter by region and county), and a lookup per municipality.
+
+**Decision**
+
+- Dropped "restaurants per inhabitant". It shows how many restaurants a municipality has, not how far people live from them, so a small municipality can look good even if most people live far away. Now 3 questions, same as the dashboard: Q1 distance · Q2 burger deserts · Q3 closest chain. _Deviation from plan (4 → 3 questions)._
+
+---
+
+## Phase 8 – CI + Dagster (Dec 12–14)
+
+**Done**
+
+- **CI** (GitHub Actions): every PR checks `uv.lock`, Ruff, Python imports and `dbt parse`.
+- **Dagster**: 4 ingestion assets → dbt (seeds, staging, intermediate, marts) → dashboard export. Runs all 91 dbt tests. One click, ~2.5 min.
+- **Dashboard export**: new asset `dashboard_data` writes small files to `app/data/`. The dashboard reads those instead of DuckDB, so it can run anywhere.
+
+**Problem → Fix**
+
+- _`dbt build` can't run in CI_ (raw data is ~1 GB, not on GitHub). → CI checks code and structure, the data tests run in Dagster.
+
+**Decision**
+
+- Dagster runs one step at a time, since DuckDB only allows one writer.
+
+---
+
+## Phase 9 – Docker + Azure (Dec 15)
+
+**Done**
+
+- Dashboard in **Docker** (`docker compose up --build`). Installs only the `dashboard` dependency group from `uv.lock`, no Dagster/dbt/DuckDB.
+- **Terraform** creates a resource group, container registry, Container App environment and Container App on Azure. Deployed, tested, then destroyed. Redeploy on Jan 6 (see [deploy.md](deploy.md)).
+
+**Problem → Fix**
+
+- _The app can't start before its image exists, but the image needs a registry to be stored in._ → Create the registry first, push the image, then create the rest.
+
+---
 
 ## Deviations from the plan
 
-| Plan                              | Reality         | Why                                                        |
-| --------------------------------- | --------------- | ---------------------------------------------------------- |
-| Overpass API                      | Geofabrik file  | Overpass flaky                                             |
-| 200,000+ cells                    | 115,118         | SCB only publishes populated cells                         |
-| Boundaries from a separate source | Built from DeSO | No municipality map at SCB                                 |
-| Ingestion weeks 41–43             | Done week 44    | Data messier than expected (false matches, Windows issues) |
-
-## Lessons learned
-
-- **Explore the data before using it.** The notebooks caught the problems (wrong chains, fewer cells) before they hit the analysis.
-- **A fixed ID beats names.** "Max" is a common word; the Wikidata ID separates the burger chain from the clothing store.
-- **Never touch raw data.** Then you can always trace why a row was removed.
+| Plan                                         | Reality                                | Why                                                                           |
+| -------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------- |
+| Overpass API                                 | Geofabrik file                         | Overpass was unstable when testing                                            |
+| Ready-made municipality boundaries (GeoJSON) | Built from DeSO                        | SCB's map service has no municipality layer; same source and year as the grid |
+| Chains consistently tagged in OSM            | Every restaurant checked by hand       | OSM had missing, closed and duplicate restaurants                             |
+| Income per municipality from SCB             | Not fetched                            | Only needed for a stretch goal                                                |
+| 4 research questions                         | 3 (restaurants per inhabitant dropped) | It doesn't show how far people live from a restaurant                         |
+| Local only, cloud as stretch goal            | Docker + Terraform + Azure             | Had time left; shows the dashboard live                                       |
+| Not in the plan                              | CI with GitHub Actions                 | Catches broken code before it reaches `main`                                  |
 
 ## Next steps
 
-1. Build + test staging for grid and DeSO, plus the boundaries.
-2. `stg_osm__restaurants` with the matching rule and seeds.
-3. Dimension tables.
-4. Distance calculation (activity 6).
-5. Dagster + Streamlit.
+1. Report: results Q1–Q3, discussion, limitations.
+2. Presentation + demo.
+3. Redeploy to Azure on Jan 6 (see [deploy.md](deploy.md)).
+4. Optional: run the pipeline (Dagster + dbt) in Docker Compose too. Today only the dashboard runs in Docker.
