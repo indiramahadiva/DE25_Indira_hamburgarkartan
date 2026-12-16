@@ -7,3 +7,17 @@ services:
     ports:
       - "8501:8501"
     restart: unless-stopped
+
+  # whole pipeline in Dagster, start with: docker compose up --build pipeline
+  pipeline:
+    build:
+      context: .
+      dockerfile: pipeline/Dockerfile # uses pipeline/Dockerfile.dockerignore
+    image: hamburgarkartan-pipeline
+    ports:
+      - "3000:3000"
+    volumes: # folders shared with your laptop, so the data stays after the container stops
+      - ./data/raw:/app/data/raw
+      - ./warehouse:/app/warehouse
+      - ./app/data:/app/app/data
+    profiles: ["pipeline"] # not started by a plain "docker compose up"
