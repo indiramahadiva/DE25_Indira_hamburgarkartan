@@ -4,7 +4,7 @@ What I did, what broke, and how I fixed it.
 
 **Entry format:** **Done** · **Problem → Fix** · **Decision**
 
-Last updated: 2026-12-15 (week 51)
+Last updated: 2026-12-16 (week 51)
 
 ---
 
@@ -22,7 +22,7 @@ Last updated: 2026-12-15 (week 51)
 | 47    | Nov 21–22      | Manual check of every restaurant          | ✅     |
 | 50    | Dec 10–11      | Streamlit dashboard                       | ✅     |
 | 50–51 | Dec 12–14      | CI + Dagster                              | ✅     |
-| 51    | Dec 14–15      | Docker + Terraform → Azure                | ✅     |
+| 51    | Dec 14–16      | Docker + Terraform → Azure                | ✅     |
 | 51–2  | Dec – Jan      | Report + presentation (Jan 7)             | 🔄     |
 
 ---
@@ -52,6 +52,11 @@ Last updated: 2026-12-15 (week 51)
 **Problem → Fix**
 
 - _Distances between GPS coordinates come out in degrees, not meters._ → Everything gets transformed to **SWEREF 99 TM (EPSG:3006)**, Sweden's meter-based CRS. The smoke test shows the difference.
+
+### Oct 5 – Supervision 1
+
+- Went through the project choice, incl. whether the data volume is enough.
+- _TODO: add supervisor feedback._
 
 ---
 
@@ -155,11 +160,15 @@ All four sources loaded and checked. Merged into `main` via PR.
 
 - Staging for the grid and DeSO, one polygon per municipality, and the restaurants with the matching rule.
 - Seeds `chains` and `osm_manual_exclusions`. Dimensions `dim_chain`, `dim_kommun`, `dim_restaurant`.
-- Grid population is 10,578,118 vs SCB's official 10,605,520 (−0.26 %). Test allows 1 %.
+- Grid population is **10,578,118** vs SCB's official **10,605,520** (−0.26 %). Test allows 1 %.
 
-**Decision**
+**Problem → Fix**
 
-- Each restaurant gets the municipality it lies inside (point-in-polygon). If a point falls outside every polygon, e.g. on the coast, it gets the nearest municipality instead. Just a safety net: in the final data, all 598 restaurants were inside.
+- _Some restaurants end up just outside their municipality's polygon_ (coast, borders). → Point-in-polygon first, nearest municipality as fallback. All restaurants get a municipality.
+
+### Nov 6 – Supervision 2
+
+- Showed the dbt models and tests. _TODO: add supervisor feedback._
 
 ---
 
@@ -169,10 +178,11 @@ All four sources loaded and checked. Merged into `main` via PR.
 
 - `int_grid_nearest_restaurant`: every populated cell vs every restaurant (~70 million pairs), straight-line distance in meters. Overall and per chain.
 - Facts `fct_grid_accessibility` (per cell) and `fct_kommun_accessibility` (per municipality). Whole `dbt build` takes ~15 s.
+- Small refactor: SCB rows loaded via pandas instead of a temp JSON file.
 
 **Decision**
 
-- **Burger desert = living more than 20 km from the nearest restaurant.** There is no official limit, so this is my own choice. For comparison, USDA uses 10 and 20 miles (about 16 and 32 km) to supermarkets in rural areas. 10 km would include many people with a short drive, and 50 km only the most remote places.
+- **Burger desert = more than 20 km** to the nearest restaurant. People in the countryside drive, and the USDA rural "food desert" is 10 miles (≈16 km). 10 km was too strict, 50 km too loose.
 
 ---
 
@@ -189,6 +199,7 @@ All four sources loaded and checked. Merged into `main` via PR.
 - _Burger King Kiruna counted twice:_ OSM had it as a point **and** a building. → Same chain, point + building within 100 m = one restaurant. Plus a test so it can't come back.
 - _OSM was missing a lot of Sibyllas_ (Mora, Orsa, Älvsbyn, Lidköping, Jönköping…). → Seed `osm_manual_additions`. Big effect on the north.
 - _Official counts don't match:_ McDonald's says "about 200", Sibylla's list still shows closed places. → My count = places that are open (or temporarily closed) on 21–22 Nov.
+- _AI tools (Gemini) gave confident but wrong answers_ (closed places that weren't, wrong locations). → Nothing changed in the data without checking it on Google Maps myself.
 
 **Decision**
 
@@ -202,9 +213,13 @@ All four sources loaded and checked. Merged into `main` via PR.
 
 - Streamlit + Plotly: pick a chain, see average distance and people in a burger desert, a map per municipality, top 10 list, which chain is closest (filter by region and county), and a lookup per municipality.
 
+**Problem → Fix**
+
+- _First version was confusing_ (average distance colours didn't match the 20 km numbers). → Map coloured by **share of residents > 20 km** instead, one story on the whole page.
+
 **Decision**
 
-- Dropped "restaurants per inhabitant". It shows how many restaurants a municipality has, not how far people live from them, so a small municipality can look good even if most people live far away. Now 3 questions, same as the dashboard: Q1 distance · Q2 burger deserts · Q3 closest chain. _Deviation from plan (4 → 3 questions)._
+- Dropped "restaurants per inhabitant" as a question. It didn't add much next to distance. Now 3 questions, same as the dashboard: **Q1** distance · **Q2** burger deserts · **Q3** closest chain. _Deviation from plan._
 
 ---
 
@@ -212,48 +227,62 @@ All four sources loaded and checked. Merged into `main` via PR.
 
 **Done**
 
-- **CI** (GitHub Actions): every PR checks `uv.lock`, Ruff, Python imports and `dbt parse`.
-- **Dagster**: 4 ingestion assets → dbt (seeds, staging, intermediate, marts) → dashboard export. Runs all 91 dbt tests. One click, ~2.5 min.
-- **Dashboard export**: new asset `dashboard_data` writes small files to `app/data/`. The dashboard reads those instead of DuckDB, so it can run anywhere.
+- **CI** (GitHub Actions): every PR checks Ruff, `uv.lock`, imports, `dbt parse`, Dagster and the Docker build.
+- **Dagster**: 4 ingestion assets → dbt (seeds, staging, intermediate, marts) → dashboard export. All 85 dbt tests show up as checks. One click, ~2.5 min.
+- **Dashboard export**: new asset `dashboard_data` writes small Parquet files to `app/data/`. The dashboard reads those instead of DuckDB, so it can run anywhere.
 
 **Problem → Fix**
 
 - _`dbt build` can't run in CI_ (raw data is ~1 GB, not on GitHub). → CI checks code and structure, the data tests run in Dagster.
-
-**Decision**
-
-- Dagster runs one step at a time, since DuckDB only allows one writer.
+- _Grid step failed in Dagster_ ("Unsupported geometry type in WKB") but worked on its own. → Each step now runs in its own process, one at a time.
+- _"Database is being used by another process"_: two runs at the same time. → DuckDB allows one writer, so click Materialize all once.
 
 ---
 
-## Phase 9 – Docker + Azure (Dec 15)
+## Phase 9 – Docker + Azure (Dec 15–16)
 
 **Done**
 
-- Dashboard in **Docker** (`docker compose up --build`). Installs only the `dashboard` dependency group from `uv.lock`, no Dagster/dbt/DuckDB.
-- **Terraform** creates a resource group, container registry, Container App environment and Container App on Azure. Deployed, tested, then destroyed. Redeploy on Jan 6 (see [deploy.md](deploy.md)).
+- Dashboard in **Docker** (`docker compose up --build`). Only the `dashboard` dependency group from `uv.lock`, no Dagster/dbt/DuckDB.
+- **Terraform** creates a resource group, container registry and Container App on Azure. Deployed, tested, then destroyed.
+- **Dec 16:** the whole **pipeline in Docker** too (`docker compose up --build pipeline`). Data and DuckDB come in as volumes. Same results as the local Windows run: only float noise differed (about 10⁻¹² km).
+- **Dec 16:** deployed again for the screenshots and kept running until the presentation. The app scales to zero, so only the registry costs (≈ 2 kr/day).
 
 **Problem → Fix**
 
-- _The app can't start before its image exists, but the image needs a registry to be stored in._ → Create the registry first, push the image, then create the rest.
+- _"Without authenticating through MFA"_: Azure now requires MFA for Terraform/CLI (rolled out from Oct 2025). → Log in again with MFA.
+- _"Connection may have been reset"_ on school Wi-Fi. → Ran it on a phone hotspot, worked first try.
+- _The app needs the image before it can start._ → Create the registry first, push the image, then the rest.
+- _Dagster in Docker couldn't find dbt._ The `dbt` command lives in `.venv/bin`, which wasn't on the PATH. → Added it to `PATH` in the Dockerfile.
+- _Terraform kept failing to fetch the registry password_ ("connection reset"), even though everything existed. → `terraform apply -refresh=false` uses the password already saved in Terraform's state.
 
 ---
 
 ## Deviations from the plan
 
-| Plan                                         | Reality                                | Why                                                                           |
-| -------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------- |
-| Overpass API                                 | Geofabrik file                         | Overpass was unstable when testing                                            |
-| Ready-made municipality boundaries (GeoJSON) | Built from DeSO                        | SCB's map service has no municipality layer; same source and year as the grid |
-| Chains consistently tagged in OSM            | Every restaurant checked by hand       | OSM had missing, closed and duplicate restaurants                             |
-| Income per municipality from SCB             | Not fetched                            | Only needed for a stretch goal                                                |
-| 4 research questions                         | 3 (restaurants per inhabitant dropped) | It doesn't show how far people live from a restaurant                         |
-| Local only, cloud as stretch goal            | Docker + Terraform + Azure             | Had time left; shows the dashboard live                                       |
-| Not in the plan                              | CI with GitHub Actions                 | Catches broken code before it reaches `main`                                  |
+| Plan                              | Reality                          | Why                                                        |
+| --------------------------------- | -------------------------------- | ---------------------------------------------------------- |
+| Overpass API                      | Geofabrik file                   | Overpass flaky                                             |
+| 200,000+ cells                    | 115,118                          | SCB only publishes populated cells                         |
+| Boundaries from a separate source | Built from DeSO                  | No municipality map at SCB                                 |
+| Ingestion weeks 41–43             | Done week 44                     | Data messier than expected (false matches, missing places) |
+| OSM data used as-is               | Every restaurant checked by hand | OSM had missing, closed and duplicate restaurants          |
+| Local only, cloud as stretch goal | Docker + Terraform + Azure       | Had time left; shows the dashboard live                    |
+| –                                 | Whole pipeline in Docker         | Runs anywhere with one command                             |
+| 4 research questions              | 3 (per-capita dropped)           | Dashboard answers 3; per-capita added little               |
+| –                                 | CI with GitHub Actions           | Added to catch broken code before it hits `main`           |
+
+## Lessons learned
+
+- **Explore the data before using it.** The notebooks caught the problems (wrong chains, fewer cells) before they hit the analysis.
+- **A fixed ID beats names.** "Max" is a common word; the Wikidata ID separates the burger chain from the clothing store.
+- **Never touch raw data.** Then you can always trace why a row was removed.
+- **Open data needs checking.** OSM looked complete but missed whole towns of Sibylla.
+- **Don't trust AI answers blindly.** Check them against a real source.
+- **The boring stuff takes the time.** Logins, MFA, networks and file locks took longer than the actual code.
 
 ## Next steps
 
 1. Report: results Q1–Q3, discussion, limitations.
 2. Presentation + demo.
-3. Redeploy to Azure on Jan 6 (see [deploy.md](deploy.md)).
-4. Optional: run the pipeline (Dagster + dbt) in Docker Compose too. Today only the dashboard runs in Docker.
+3. Remove the Azure resources after the presentation (`terraform destroy`).

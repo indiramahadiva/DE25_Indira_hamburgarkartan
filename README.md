@@ -7,6 +7,8 @@ A geospatial ELT pipeline that measures the distance from every populated 1 × 1
 
 Degree project, Data Engineer DE25, STI – Putu Indira Mahadiva Arysaputri.
 
+**Live dashboard:** https://hamburgarkartan.orangesky-57897331.swedencentral.azurecontainerapps.io
+
 ## Results in short
 
 - The average person in Sweden lives **6.4 km** from the nearest burger restaurant
@@ -35,7 +37,7 @@ OpenStreetMap + SCB  →  Python (ingestion)  →  DuckDB  →  dbt (staging →
 
 ## Getting started
 
-Needs [uv](https://docs.astral.sh/uv/). Docker is only needed for the container.
+Needs [uv](https://docs.astral.sh/uv/), or only Docker (see below).
 
 ```bash
 uv sync
@@ -55,13 +57,16 @@ Open http://localhost:3000 → **Materialize all** (once, wait until it's done).
 uv run streamlit run app/app.py
 ```
 
-or in Docker:
+Open http://localhost:8501.
+
+**Everything in Docker** (no Python needed, only Docker)
 
 ```bash
-docker compose up --build
+docker compose up --build pipeline     # Dagster on http://localhost:3000 → Materialize all
+docker compose up --build dashboard    # dashboard on http://localhost:8501
 ```
 
-Open http://localhost:8501.
+The data and the database stay in `data/raw/` and `warehouse/` on your computer (volumes), so nothing is lost when the container stops.
 
 **Deploy to Azure:** see [docs/deploy.md](docs/deploy.md).
 
@@ -69,6 +74,7 @@ Open http://localhost:8501.
 
 ```
 app/              Streamlit dashboard, Dockerfile, exported data (app/data/)
+pipeline/         Dockerfile for the whole pipeline (Dagster + dbt)
 dbt/              dbt project: models, seeds, tests
 docs/             logbook, data model, deploy guide
 infra/            Terraform for Azure
